@@ -1,4 +1,4 @@
-# RAG Knowledge Base Demo
+# RAG Knowledge Base Demo — MK:translations
 
 A small, self-contained RAG (retrieval-augmented generation) chatbot with a web UI.
 Built as a portfolio piece — same architecture pattern as the production RAG
@@ -6,15 +6,21 @@ Telegram bot (Supabase pgvector + NVIDIA NIM embeddings + Claude agent), but
 with a local in-memory vector store instead of Supabase, so it runs anywhere
 with zero infrastructure and doesn't touch any production data.
 
+The knowledge base is a real support KB for [MK:translations](https://mk-translations.ua/)
+(translation/localization services) — pricing logic, notarization, apostille,
+localization scope, and the intentional "don't guess prices or deadlines"
+guardrails a real support bot needs.
+
 ## What it does
 
 1. Reads every `.txt`/`.md` file in `docs/`, splits them into overlapping chunks.
 2. Embeds each chunk with **NVIDIA NIM** (`nv-embedqa-e5-v5`).
 3. On each question, embeds the question and retrieves the top-k most similar
    chunks by cosine similarity.
-4. Sends those chunks to **Claude** as context, with a system prompt that
-   forces it to answer only from what's retrieved — and to say "I don't know"
-   rather than hallucinate when the knowledge base doesn't cover the question.
+4. Sends those chunks to **Claude** (`claude-haiku-4-5`) as context, with a
+   system prompt that forces it to answer only from what's retrieved — and to
+   say "I don't know" rather than hallucinate when the knowledge base doesn't
+   cover the question.
 5. Shows the retrieved sources (with similarity scores) alongside every answer,
    so retrieval quality is visible, not a black box.
 
@@ -29,22 +35,39 @@ export ANTHROPIC_API_KEY=your_key_here   # https://console.anthropic.com
 streamlit run app.py
 ```
 
-Or skip the environment variables and paste both keys directly into the
-sidebar when the app opens.
+Or copy `.env.example` to `.env` and fill in the keys instead of exporting
+them. Or skip both and paste keys directly into the sidebar when the app opens.
 
 ## Try it
 
-Sample documents are already in `docs/` (a product FAQ and an internal
-policy reference). Ask things like:
+Ask things like:
 
-- "What's the return policy?"
-- "How many vacation days do I get?"
-- "Can I cancel my order after placing it?"
+- "Скільки коштує переклад диплома?"
+- "Чи можете зробити нотаріальний переклад паспорта?"
+- "Робите апостиль?"
+- "Яка у вас знижка на великий обсяг?" — the KB explicitly forbids promising
+  a discount percentage without manager confirmation, so watch how it dodges.
 - "What's the company's stance on cryptocurrency?" — a question the docs
   don't cover, to see the honest "I don't know" behavior in action.
 
 Drop your own `.txt`/`.md` files into `docs/` to index different content —
 the app re-indexes automatically when the folder path changes.
+
+## Deploying publicly (Streamlit Community Cloud)
+
+1. Push this repo to GitHub (already public at github.com/Realkas).
+2. On [share.streamlit.io](https://share.streamlit.io), create a new app
+   pointing at this repo, `app.py` as the entrypoint.
+3. In the app's **Settings → Secrets**, add:
+   ```toml
+   NVIDIA_API_KEY = "..."
+   ANTHROPIC_API_KEY = "..."
+   ```
+   Keys live only in Streamlit's secrets store — never committed to the repo.
+4. Visitors get a working demo with no key entry required; they can still
+   paste their own keys in the sidebar to bypass the built-in demo cap.
+5. A per-session cap (`MAX_QUESTIONS_PER_SESSION` in `app.py`, default 15)
+   limits API cost from the shared demo keys.
 
 ## Why this exists
 

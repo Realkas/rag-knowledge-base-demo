@@ -1,11 +1,14 @@
 """
-Streamlit RAG demo — chat over a local document set using NVIDIA NIM
-embeddings for retrieval and Claude for generation.
+Streamlit RAG demo — chat over MK:translations' support knowledge base using
+NVIDIA NIM embeddings for retrieval and Claude for generation.
 
-Run:
+Local run:
     export NVIDIA_API_KEY=...
     export ANTHROPIC_API_KEY=...
     streamlit run app.py
+
+Deployed (Streamlit Community Cloud): keys come from st.secrets, configured
+in the app dashboard — never committed to the repo.
 """
 
 import os
@@ -15,24 +18,42 @@ from rag_core import LocalKnowledgeBase, answer_question, TOP_K
 
 load_dotenv()
 
+MAX_QUESTIONS_PER_SESSION = 15  # cost guard when running on the owner's baked-in keys
+
+
+def _secret(name: str) -> str:
+    try:
+        return st.secrets.get(name, "")
+    except Exception:
+        return ""
+
+
 st.set_page_config(page_title="RAG Knowledge Base Demo", page_icon="🔎", layout="wide")
 
-st.title("🔎 RAG Knowledge Base Demo")
+st.title("🔎 MK:translations — Support Knowledge Base Demo")
 st.caption(
-    "Retrieval-augmented chatbot over a local document set. "
+    "Retrieval-augmented chatbot over MK:translations' support knowledge base. "
     "Embeddings: NVIDIA NIM · Generation: Claude · Retrieval: in-memory cosine similarity "
     "(local stand-in for the Supabase pgvector store used in production)."
 )
 
 # ---------- API key handling ----------
+default_nvidia_key = os.environ.get("NVIDIA_API_KEY", "") or _secret("NVIDIA_API_KEY")
+default_anthropic_key = os.environ.get("ANTHROPIC_API_KEY", "") or _secret("ANTHROPIC_API_KEY")
+using_owner_keys = bool(default_nvidia_key and default_anthropic_key)
+
 with st.sidebar:
     st.header("Configuration")
-    nvidia_key = st.text_input(
-        "NVIDIA_API_KEY", value=os.environ.get("NVIDIA_API_KEY", ""), type="password"
-    )
-    anthropic_key = st.text_input(
-        "ANTHROPIC_API_KEY", value=os.environ.get("ANTHROPIC_API_KEY", ""), type="password"
-    )
+    if using_owner_keys:
+        st.success("Using built-in demo API keys.")
+        with st.expander("Use your own API keys instead"):
+            own_nvidia_key = st.text_input("NVIDIA_API_KEY", value="", type="password")
+            own_anthropic_key = st.text_input("ANTHROPIC_API_KEY", value="", type="password")
+        nvidia_key = own_nvidia_key or default_nvidia_key
+        anthropic_key = own_anthropic_key or default_anthropic_key
+    else:
+        nvidia_key = st.text_input("NVIDIA_API_KEY", value="", type="password")
+        anthropic_key = st.text_input("ANTHROPIC_API_KEY", value="", type="password")
     docs_dir = st.text_input("Documents folder", value="docs")
     st.markdown("---")
     st.markdown(
@@ -74,6 +95,12 @@ kb = st.session_state.kb
 # ---------- Chat interface ----------
 if "messages" not in st.session_state:
     st.session_state.messages = []
+if "question_count" not in st.session_state:
+    st.session_state.question_count = 0
+
+if using_owner_keys and not (own_nvidia_key or own_anthropic_key):
+    remaining = MAX_QUESTIONS_PER_SESSION - st.session_state.question_count
+    st.caption(f"Demo questions remaining this session: {max(remaining, 0)}")
 
 for msg in st.session_state.messages:
     with st.chat_message(msg["role"]):
@@ -83,9 +110,19 @@ for msg in st.session_state.messages:
                 for source, score in msg["sources"]:
                     st.markdown(f"- `{source}` (similarity: {score:.2f})")
 
+using_owner_keys_only = using_owner_keys and not (own_nvidia_key or own_anthropic_key)
+if using_owner_keys_only and st.session_state.question_count >= MAX_QUESTIONS_PER_SESSION:
+    st.warning(
+        f"Demo limit reached ({MAX_QUESTIONS_PER_SESSION} questions per session). "
+        "Reload the page, or add your own API keys in the sidebar to continue."
+    )
+    st.stop()
+
 question = st.chat_input("Ask a question about the knowledge base...")
 
 if question:
+    if using_owner_keys_only:
+        st.session_state.question_count += 1
     st.session_state.messages.append({"role": "user", "content": question})
     with st.chat_message("user"):
         st.markdown(question)
